@@ -6,7 +6,8 @@ RRQPE, IMERG Early e MERGE. Padrão de mapas do hidromet; estações de avaliaç
 como círculos e de validação espacial como triângulos, coloridas pela chuva
 observada na hora. Modelos do bloco em que o evento está no teste.
 
-Uso:  source logs/produtos_dirs.sh; python analise/eventos_quadros.py [--stem AAAAMMDD_HHMMSS] [--horas 5]
+Uso:  source logs/produtos_dirs.sh; python analise/eventos_quadros.py [--stem AAAAMMDD_HHMMSS] [--horas 5] [--transpor]
+Com --transpor, as horas ficam nas linhas e as fontes nas colunas (melhor para apresentação).
 Sem --stem, usa o primeiro evento de resultados/analise/eventos_produtos_60.csv.
 Saída: resultados/analise/v7/evento_quadros.png e evento_quadros.csv
 """
@@ -49,11 +50,15 @@ from figuras import obs_hora
 SAI = RES / "analise" / "v7"
 LINHAS = [("imerg_early", "IMERG Early"), ("rrqpe", "GOES-16 RRQPE"), ("sk", "Krigagem das estações"),
           ("s1_rk", "Satélite corrigido"), ("s2rk", "GFUSE"), ("merge", "MERGE CPTEC"), ("cemig", "Radar Cemig")]
+# rótulos em duas linhas para o título das colunas quando a figura é transposta
+ROT2 = {"rrqpe": "GOES-16\nRRQPE", "sk": "Krigagem das\nestações", "s1_rk": "Satélite\ncorrigido",
+        "merge": "MERGE\nCPTEC", "cemig": "Radar\nCemig", "imerg_early": "IMERG\nEarly", "s2rk": "GFUSE"}
 
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--stem"); ap.add_argument("--horas", type=int, default=5)
     ap.add_argument("--saida", default="evento_quadros")
+    ap.add_argument("--transpor", action="store_true", help="horas nas linhas e fontes nas colunas")
     a = ap.parse_args()
     SAI.mkdir(parents=True, exist_ok=True)
     stem = a.stem or pd.read_csv(RES / "analise" / "eventos_produtos_60.csv")["goes_stem"].astype(str).iloc[0]
@@ -70,7 +75,8 @@ def main():
     fs = produtos.fontes(60)
     glat, glon = C.grade_latlon()
     x0, x1, y0, y1 = H.caixa(glat, glon, folga_km=2)
-    fig = plt.figure(figsize=(4.2 * len(sel), 4.2 * len(LINHAS) + 2.2))
+    nl, nc = (len(sel), len(LINHAS)) if a.transpor else (len(LINHAS), len(sel))
+    fig = plt.figure(figsize=(4.2 * nc, 4.2 * nl + 2.2))
     linhas_csv = []
     papel = be["papel"]
     for j, s in enumerate(sel):
@@ -95,8 +101,9 @@ def main():
         obs = obs_hora(be, idx[s])
         t_utc = tb + pd.Timedelta(hours=3)
         for i, (nome, rot) in enumerate(LINHAS):
-            ax = fig.add_axes([0.07 + j / len(sel) * 0.92, 0.075 + (len(LINHAS) - 1 - i) / len(LINHAS) * 0.9,
-                               0.92 / len(sel) - 0.004, 0.9 / len(LINHAS) - 0.004])
+            li, co = (j, i) if a.transpor else (i, j)
+            ax = fig.add_axes([0.07 + co / nc * 0.92, 0.075 + (nl - 1 - li) / nl * 0.9,
+                               0.92 / nc - 0.004, 0.9 / nl - 0.004])
             H.mapa_base(ax, x0, x1, y0, y1); ax.set_xticks([]); ax.set_yticks([])
             v = campos.get(nome)
             if v is not None:
@@ -112,10 +119,17 @@ def main():
                 for xx, yy, val in zip(xs, ys, obs[m]):
                     cor, al = H.cor_estacao(val)
                     ax.scatter(xx, yy, marker=mk, s=26, color=cor, alpha=al, edgecolors="k", linewidths=0.4, zorder=5)
-            if i == 0:
-                ax.set_title(f"{(t_utc - pd.Timedelta(hours=1)):%d/%m %H:%M} a {t_utc:%H:%M} UTC", fontsize=22)
-            if j == 0:
-                ax.set_ylabel(rot, fontsize=22)
+            hora = f"{(t_utc - pd.Timedelta(hours=1)):%d/%m %H:%M} a {t_utc:%H:%M} UTC"
+            if a.transpor:
+                if j == 0:
+                    ax.set_title(ROT2.get(nome, rot), fontsize=22)
+                if i == 0:
+                    ax.set_ylabel(hora.replace(" a ", "\na "), fontsize=22)
+            else:
+                if i == 0:
+                    ax.set_title(hora, fontsize=22)
+                if j == 0:
+                    ax.set_ylabel(rot, fontsize=22)
         linhas_csv.append(dict(goes_stem=s, bloco=f, max_obs=float(np.nanmax(obs)), cemig="cemig" in campos))
     H.legendas(fig, fig.add_axes([0.07, 0.05, 0.3, 0.01]), fig.add_axes([0.42, 0.05, 0.3, 0.01]))
     fig.legend(handles=[Line2D([], [], ls="", marker="o", color="0.6", markeredgecolor="k", markersize=16, label="avaliação"),
